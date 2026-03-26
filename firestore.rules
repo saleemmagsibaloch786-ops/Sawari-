@@ -33,7 +33,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isAuthenticated() && 
-        ((request.auth.token.email == "saleemmagsibaloch786@gmail.com") ||
+        ((request.auth.token.email.lower() == "saleemmagsibaloch786@gmail.com") ||
          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['owner', 'admin']));
     }
@@ -62,8 +62,8 @@ service cloud.firestore {
 
     function isValidBooking(data) {
       return (data.passengerName == null || (data.passengerName is string && data.passengerName.size() < 100)) &&
-             (data.passengerPhone == null || (data.passengerPhone is string && data.passengerPhone.size() < 20)) &&
-             (data.seatNumber == null || (data.seatNumber is number && data.seatNumber > 0 && data.seatNumber <= 50));
+             (data.passengerPhone == null || (data.passengerPhone is string && data.passengerPhone.size() < 30)) &&
+             (data.seatNumber == null || (data.seatNumber is number && data.seatNumber >= 0 && data.seatNumber <= 100));
     }
 
     function isValidExpense(data) {
@@ -91,7 +91,7 @@ service cloud.firestore {
 
     // Trip Rules
     match /trips/{tripId} {
-      allow read: if isAuthenticated();
+      allow read: if true;
       allow create: if isAdmin() && isValidTrip(request.resource.data);
       allow update: if (isStaff() || (isAuthenticated() && resource.data.driverId == request.auth.uid)) && isValidTrip(request.resource.data);
     }
@@ -118,6 +118,24 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() && request.resource.data.riderId == request.auth.uid;
       allow update, delete: if isAdmin();
+    }
+
+    // Notification Rules
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow update: if isAuthenticated() && resource.data.userId == request.auth.uid && 
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow create: if isAdmin(); // Only system/admin can create notifications
+    }
+
+    // Settings Rules
+    match /settings/google_maps {
+      allow read: if true;
+    }
+    match /settings/{settingId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
     // Test connection

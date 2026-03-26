@@ -10,11 +10,12 @@ import LoadingSpinner from '../components/LoadingSpinner';
 export default function LandingPage() {
   const { t } = useLanguage();
   const navigate = useNavigate();
-  const { user, login, loading } = useAuth();
+  const { user, loading } = useAuth();
+  const { login } = useAuth(); // Keep for backward compatibility if needed, but we'll use navigate now
 
   const handleWhatsAppBooking = () => {
     const phoneNumber = "+923001234567"; // Placeholder for the AI Bot number
-    const message = encodeURIComponent("Hello Sarwari! I would like to book a bus seat. Can you help me with the available trips?");
+    const message = encodeURIComponent("Hello Sawari! I would like to book a bus seat. Can you help me with the available trips?");
     window.open(`https://wa.me/${phoneNumber}?text=${message}`, '_blank');
   };
 
@@ -101,7 +102,7 @@ export default function LandingPage() {
             className="flex items-center justify-center mb-6"
           >
             <Bus className="w-16 h-16 mr-3" />
-            <h1 className="text-6xl font-bold tracking-tighter">Sarwari</h1>
+            <h1 className="text-6xl font-bold tracking-tighter">Sawari</h1>
           </motion.div>
           
           <p className="text-xl opacity-90 mb-10 max-w-md mx-auto leading-relaxed">
@@ -155,24 +156,37 @@ export default function LandingPage() {
                 <motion.button
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
-                  onClick={login}
+                  onClick={() => navigate('/login')}
                   disabled={loading}
                   className="flex-1 bg-white text-emerald-600 px-8 py-4 rounded-full font-bold text-lg shadow-xl hover:shadow-2xl transition-all flex items-center justify-center gap-3"
                 >
                   <LogIn size={20} />
-                  {loading ? t("Loading...", "لوڈ ہو رہا ہے...") : t("Login", "لاگ ان")}
+                  {t("Login", "لاگ ان")}
                 </motion.button>
                 
                 <motion.button
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
-                  onClick={handleWhatsAppBooking}
-                  className="flex-1 bg-green-500 text-white px-8 py-4 rounded-full font-bold text-lg shadow-xl hover:shadow-2xl transition-all flex items-center justify-center gap-3"
+                  onClick={() => navigate('/signup')}
+                  disabled={loading}
+                  className="flex-1 bg-emerald-500 text-white px-8 py-4 rounded-full font-bold text-lg shadow-xl hover:shadow-2xl transition-all flex items-center justify-center gap-3"
                 >
-                  <MessageCircle size={20} />
-                  {t("WhatsApp", "واٹس ایپ")}
+                  <Users size={20} />
+                  {t("Sign Up", "سائن اپ")}
                 </motion.button>
               </div>
+            )}
+            
+            {!user && (
+              <motion.button
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={handleWhatsAppBooking}
+                className="w-full max-w-md bg-green-500 text-white px-8 py-4 rounded-full font-bold text-lg shadow-xl hover:shadow-2xl transition-all flex items-center justify-center gap-3"
+              >
+                <MessageCircle size={20} />
+                {t("WhatsApp Booking", "واٹس ایپ بکنگ")}
+              </motion.button>
             )}
             
             {user && (
@@ -312,7 +326,7 @@ export default function LandingPage() {
             {t("App Tutorial", "ایپ ٹیوٹوریل")}
           </h2>
           <p className="text-slate-500 max-w-2xl mx-auto">
-            {t("Learn how to make the most of Sarwari with our step-by-step guide.", "ہمارے مرحلہ وار گائیڈ کے ساتھ سروری سے بھرپور فائدہ اٹھانا سیکھیں۔")}
+            {t("Learn how to make the most of Sawari with our step-by-step guide.", "ہمارے مرحلہ وار گائیڈ کے ساتھ سواری سے بھرپور فائدہ اٹھانا سیکھیں۔")}
           </p>
         </div>
 
@@ -323,14 +337,14 @@ export default function LandingPage() {
               desc={t("Select whether you are a Rider, Driver, or Owner to get started.", "شروع کرنے کے لیے منتخب کریں کہ آیا آپ سوار، ڈرائیور، یا مالک ہیں۔")}
             />
             <TutorialStep 
-              title={t("2. WhatsApp Booking", "2. واٹس ایپ بکنگ")}
-              desc={t("No internet? No problem. Use our WhatsApp AI bot to book seats instantly.", "انٹرنیٹ نہیں؟ کوئی مسئلہ نہیں۔ فوری طور پر سیٹیں بک کرنے کے لیے ہمارا واٹس ایپ AI بوٹ استعمال کریں۔")}
+              title={t("2. WhatsApp AI Agent", "2. واٹس ایپ AI ایجنٹ")}
+              desc={t("No internet? No problem. Chat with our intelligent AI bot on WhatsApp to book seats, check schedules, and get live updates instantly.", "انٹرنیٹ نہیں؟ کوئی مسئلہ نہیں۔ سیٹیں بک کرنے، شیڈول چیک کرنے اور فوری طور پر لائیو اپ ڈیٹس حاصل کرنے کے لیے واٹس ایپ پر ہمارے ذہین AI بوٹ سے بات کریں۔")}
               action={
                 <button 
                   onClick={handleWhatsAppBooking}
                   className="mt-4 text-green-600 font-bold flex items-center gap-2 hover:underline"
                 >
-                  <MessageCircle size={16} /> {t("Open WhatsApp Bot", "واٹس ایپ بوٹ کھولیں")}
+                  <MessageCircle size={16} /> {t("Chat with AI Agent", "AI ایجنٹ سے بات کریں")}
                 </button>
               }
             />
@@ -368,7 +382,7 @@ export default function LandingPage() {
 
       {/* Footer */}
       <footer className="py-10 text-center text-slate-400 text-xs border-t border-slate-100">
-        <p>© 2026 Sarwari App. All rights reserved.</p>
+        <p>© 2026 Sawari App. All rights reserved.</p>
       </footer>
     </div>
   );

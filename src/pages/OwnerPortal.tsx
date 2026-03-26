@@ -19,10 +19,11 @@ import {
   MapPin,
   Navigation,
   MessageSquare,
-  X
+  X,
+  CheckCircle
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { collection, onSnapshot, query, where, addDoc, orderBy, doc, setDoc } from 'firebase/firestore';
+import { collection, onSnapshot, query, where, addDoc, orderBy, doc, setDoc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Trip, Booking, Expense, Vehicle, UserProfile, Review, UserRole } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -46,6 +47,9 @@ export default function OwnerPortal() {
   const [isAddVehicleModalOpen, setIsAddVehicleModalOpen] = useState(false);
   const [isAddStaffModalOpen, setIsAddStaffModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [mapsApiKey, setMapsApiKey] = useState('');
+  const [mapsApiKeyStatus, setMapsApiKeyStatus] = useState<'idle' | 'valid' | 'invalid'>('idle');
+  const [isSavingMapsKey, setIsSavingMapsKey] = useState(false);
 
   const [newStaff, setNewStaff] = useState({
     name: '',
@@ -136,6 +140,22 @@ export default function OwnerPortal() {
       }
     );
 
+    const fetchMapsKey = async () => {
+      try {
+        const settingsDoc = await getDoc(doc(db, 'settings', 'google_maps'));
+        if (settingsDoc.exists()) {
+          const data = settingsDoc.data();
+          setMapsApiKey(data.key || '');
+          if (data.key) {
+            validateKey(data.key);
+          }
+        }
+      } catch (error) {
+        console.error("Error fetching maps key:", error);
+      }
+    };
+    fetchMapsKey();
+
     return () => {
       unsubscribeTrips();
       unsubscribeVehicles();
@@ -143,6 +163,36 @@ export default function OwnerPortal() {
       unsubscribeReviews();
     };
   }, [user]);
+
+  const validateKey = (key: string) => {
+    // Basic Google Maps API key validation: starts with AIza and is about 39 chars
+    if (key.startsWith('AIza') && key.length >= 30) {
+      setMapsApiKeyStatus('valid');
+    } else if (key.length > 0) {
+      setMapsApiKeyStatus('invalid');
+    } else {
+      setMapsApiKeyStatus('idle');
+    }
+  };
+
+  const handleSaveMapsKey = async () => {
+    if (!mapsApiKey) return;
+    setIsSavingMapsKey(true);
+    try {
+      await setDoc(doc(db, 'settings', 'google_maps'), {
+        key: mapsApiKey,
+        updatedAt: new Date().toISOString(),
+        updatedBy: user?.uid
+      });
+      validateKey(mapsApiKey);
+      alert("Google Maps API Key saved successfully! Please refresh the page for changes to take effect.");
+    } catch (error) {
+      console.error("Error saving maps key:", error);
+      alert("Failed to save API key. Please check your permissions.");
+    } finally {
+      setIsSavingMapsKey(false);
+    }
+  };
 
   const revenueData = [
     { name: 'Mon', amount: 45000 },
@@ -183,7 +233,7 @@ export default function OwnerPortal() {
         <div className="p-8">
           <h1 className="text-2xl font-black tracking-tighter flex items-center gap-2">
             <Bus className="text-emerald-500" />
-            Sarwari
+            Sawari
           </h1>
           <p className="text-[10px] text-slate-500 uppercase tracking-widest mt-1 font-bold">Owner Portal</p>
         </div>
@@ -519,6 +569,69 @@ export default function OwnerPortal() {
                 <button className="w-full mt-8 bg-green-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-green-200 hover:bg-green-700 transition-all">
                   Configure WhatsApp Bot
                 </button>
+              </div>
+
+              <div className="bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-100">
+                <div className="w-16 h-16 bg-blue-100 rounded-2xl flex items-center justify-center mb-6">
+                  <MapIcon className="text-blue-600" size={32} />
+                </div>
+                <h3 className="text-xl font-bold mb-4">Google Maps Platform</h3>
+                <p className="text-slate-600 text-sm leading-relaxed mb-6">
+                  Configure your Google Maps API key to enable live fleet tracking and route visualization.
+                </p>
+                
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">API Key</label>
+                    <div className="relative">
+                      <input 
+                        type="password" 
+                        className={`w-full bg-slate-50 border-none rounded-2xl px-6 py-4 text-sm focus:ring-2 ${
+                          mapsApiKeyStatus === 'valid' ? 'focus:ring-emerald-500' : 
+                          mapsApiKeyStatus === 'invalid' ? 'focus:ring-red-500' : 'focus:ring-blue-500'
+                        }`}
+                        placeholder="AIza..."
+                        value={mapsApiKey}
+                        onChange={e => {
+                          setMapsApiKey(e.target.value);
+                          setMapsApiKeyStatus('idle');
+                        }}
+                      />
+                      {mapsApiKeyStatus !== 'idle' && (
+                        <div className={`absolute right-4 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] font-bold uppercase ${
+                          mapsApiKeyStatus === 'valid' ? 'text-emerald-600' : 'text-red-600'
+                        }`}>
+                          {mapsApiKeyStatus === 'valid' ? (
+                            <>
+                              <CheckCircle size={12} /> Valid Format
+                            </>
+                          ) : (
+                            <>
+                              <X size={12} /> Invalid Format
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  
+                  <button 
+                    onClick={handleSaveMapsKey}
+                    disabled={isSavingMapsKey || !mapsApiKey}
+                    className="w-full bg-blue-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-blue-200 hover:bg-blue-700 transition-all disabled:opacity-50 disabled:shadow-none"
+                  >
+                    {isSavingMapsKey ? 'Saving...' : 'Save API Key'}
+                  </button>
+                  
+                  <div className="bg-blue-50 p-4 rounded-2xl border border-blue-100">
+                    <div className="flex gap-3">
+                      <Info size={16} className="text-blue-600 shrink-0 mt-0.5" />
+                      <p className="text-[10px] text-blue-700 leading-relaxed">
+                        Your API key is stored securely in your private database. Make sure it has <strong>Maps JavaScript API</strong> and <strong>Places API</strong> enabled in the Google Cloud Console.
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="bg-slate-900 text-white p-8 rounded-[2.5rem] shadow-xl">

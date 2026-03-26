@@ -60,7 +60,7 @@ export default function ReviewModal({ isOpen, onClose, tripId, driverId, tripDet
               >
                 <X size={20} />
               </button>
-              <h2 className="text-2xl font-bold mb-2">{t("Rate Your Trip", "اپنے سفر کی درجہ بندی کریں")}</h2>
+              <h2 className="text-2xl font-bold mb-2">{t("Rate Your Travel", "اپنے سفر کی درجہ بندی کریں")}</h2>
               <p className="text-emerald-100 text-sm">{tripDetails}</p>
             </div>
 

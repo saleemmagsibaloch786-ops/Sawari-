@@ -2,10 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
-import { Bus, MapPin, Users, Plus, AlertCircle, CheckCircle2, DollarSign, ChevronRight, User, Star } from 'lucide-react';
+import { Bus, MapPin, Users, Plus, AlertCircle, CheckCircle2, DollarSign, ChevronRight, User, Star, MessageCircle } from 'lucide-react';
 import { collection, query, where, onSnapshot, doc, updateDoc, orderBy, limit } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Trip, Booking, Review } from '../types';
+import { Trip, Booking, Review, Notification } from '../types';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -17,6 +17,7 @@ export default function DriverDashboard() {
   const [passengers, setPassengers] = useState<Booking[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [showAlert, setShowAlert] = useState(false);
+  const [activeNotification, setActiveNotification] = useState<Notification | null>(null);
 
   // Mock data for active trip if Firestore is empty
   const mockTrip: Trip = {
@@ -111,11 +112,40 @@ export default function DriverDashboard() {
     return () => clearInterval(interval);
   }, [activeTrip?.id, activeTrip?.status]);
 
+  useEffect(() => {
+    if (!user) return;
+    const q = query(
+      collection(db, 'notifications'),
+      where('userId', '==', user.uid),
+      where('read', '==', false),
+      orderBy('createdAt', 'desc'),
+      limit(1)
+    );
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      if (!snapshot.empty) {
+        const notif = { id: snapshot.docs[0].id, ...snapshot.docs[0].data() } as Notification;
+        setActiveNotification(notif);
+        setShowAlert(true);
+      }
+    });
+    return () => unsubscribe();
+  }, [user]);
+
   const handleBoarding = async (bookingId: string) => {
     if (!activeTrip) return;
     await updateDoc(doc(db, 'bookings', bookingId), {
       status: 'boarded'
     });
+  };
+
+  const handleDismissAlert = async () => {
+    if (activeNotification) {
+      await updateDoc(doc(db, 'notifications', activeNotification.id), {
+        read: true
+      });
+    }
+    setShowAlert(false);
+    setActiveNotification(null);
   };
 
   if (!activeTrip) {
@@ -134,7 +164,7 @@ export default function DriverDashboard() {
             >
               <User size={20} />
             </button>
-            <h1 className="text-xl font-bold tracking-tighter">Sarwari Driver</h1>
+            <h1 className="text-xl font-bold tracking-tighter">Sawari Driver</h1>
           </div>
           <button
             onClick={() => navigate('/expenses')}
@@ -170,10 +200,10 @@ export default function DriverDashboard() {
             <div className="bg-white/30 p-2 rounded-full"><AlertCircle size={24} /></div>
             <div className="flex-1">
               <p className="font-bold text-sm">
-                {t(`Next Stop (${activeTrip.nextStop}): 3 passengers waiting!`, `اگلا اسٹاپ (${activeTrip.nextStop}): 3 سواریاں انتظار کر رہی ہیں!`)}
+                {activeNotification ? activeNotification.message : t(`Next Stop (${activeTrip.nextStop}): 3 passengers waiting!`, `اگلا اسٹاپ (${activeTrip.nextStop}): 3 سواریاں انتظار کر رہی ہیں!`)}
               </p>
             </div>
-            <button onClick={() => setShowAlert(false)} className="p-2"><CheckCircle2 size={20} /></button>
+            <button onClick={handleDismissAlert} className="p-2"><CheckCircle2 size={20} /></button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -198,7 +228,12 @@ export default function DriverDashboard() {
                   {p.seatNumber}
                 </div>
                 <div>
-                  <p className="font-bold text-sm">{p.passengerName || t("Manual Booking", "مینول بکنگ")}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="font-bold text-sm">{p.passengerName || t("Manual Booking", "مینول بکنگ")}</p>
+                    {p.bookingType === 'whatsapp' && (
+                      <MessageCircle size={12} className="text-green-500 fill-green-500/20" />
+                    )}
+                  </div>
                   <p className="text-[10px] text-slate-500">{p.passengerPhone}</p>
                 </div>
               </div>

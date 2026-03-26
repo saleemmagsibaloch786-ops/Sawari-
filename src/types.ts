@@ -68,4 +68,15 @@ export interface Review {
   createdAt: any;
 }
 
+export interface Notification {
+  id: string;
+  userId: string;
+  title: string;
+  message: string;
+  type: 'booking' | 'system' | 'alert';
+  tripId?: string;
+  createdAt: any;
+  read: boolean;
+}
+
 export type Language = 'en' | 'ur';

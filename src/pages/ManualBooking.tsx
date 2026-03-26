@@ -124,7 +124,7 @@ export default function ManualBooking() {
     // Technical logic for Bluetooth thermal printer would go here
     // For now, we simulate the print command
     console.log("Connecting to Bluetooth Printer...");
-    console.log("Printing Receipt: Sarwari App | Seat #" + selectedSeat);
+    console.log("Printing Receipt: Sawari App | Seat #" + selectedSeat);
     window.print();
   };
 
@@ -137,7 +137,7 @@ export default function ManualBooking() {
           className="bg-white text-slate-900 w-full max-w-sm p-8 rounded-[2rem] shadow-2xl"
         >
           <div className="text-center mb-8 border-b-2 border-dashed border-slate-200 pb-8">
-            <h2 className="text-2xl font-black uppercase tracking-tighter mb-2">Sarwari App</h2>
+            <h2 className="text-2xl font-black uppercase tracking-tighter mb-2">Sawari App</h2>
             <p className="text-xs text-slate-400">{new Date().toLocaleString()}</p>
           </div>
 

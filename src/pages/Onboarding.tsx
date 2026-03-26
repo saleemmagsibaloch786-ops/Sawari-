@@ -178,6 +178,12 @@ export default function Onboarding() {
                   >
                     <LayoutDashboard size={20} /> {t('I am an Owner', 'میں مالک ہوں')}
                   </button>
+                  <button 
+                    onClick={() => handleRoleSelect('/kalindar-portal', 'kalindar')}
+                    className="flex items-center gap-3 p-3 bg-orange-50 text-orange-700 rounded-xl hover:bg-orange-100 transition-all font-bold"
+                  >
+                    <Ticket size={20} /> {t('I am a Kalindar', 'میں کلینڈر ہوں')}
+                  </button>
                   <p className="text-[10px] text-slate-400 mt-2 italic">
                     {t("You can switch roles anytime from the top menu.", "آپ اوپر والے مینو سے کسی بھی وقت اپنا کردار تبدیل کر سکتے ہیں۔")}
                   </p>

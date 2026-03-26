@@ -4,15 +4,15 @@ import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { Search, MapPin, Bus, Phone, MessageSquare, Navigation, Clock, LogIn, Star, X, Info, Trash2, AlertCircle } from 'lucide-react';
-import { collection, query, where, onSnapshot, orderBy, limit, doc, updateDoc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, orderBy, limit, doc, updateDoc, getDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { Trip, Booking, Vehicle } from '../types';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ReviewModal from '../components/ReviewModal';
 import { APIProvider, Map, AdvancedMarker, Pin, InfoWindow, useAdvancedMarkerRef, useMap } from '@vis.gl/react-google-maps';
 
-const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
-const hasValidKey = Boolean(GOOGLE_MAPS_API_KEY) && GOOGLE_MAPS_API_KEY !== 'YOUR_API_KEY';
+const GOOGLE_MAPS_API_KEY_ENV = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
+const hasValidKeyEnv = Boolean(GOOGLE_MAPS_API_KEY_ENV) && GOOGLE_MAPS_API_KEY_ENV !== 'YOUR_API_KEY';
 
 enum OperationType {
   CREATE = 'create',
@@ -68,7 +68,8 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
 export default function RiderHome() {
   const { t } = useLanguage();
   const navigate = useNavigate();
-  const { user, login, loading: authLoading } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const [mapsKey, setMapsKey] = useState<string | null>(null);
   const [sourceQuery, setSourceQuery] = useState('');
   const [destinationQuery, setDestinationQuery] = useState('');
   const [nearbyTrips, setNearbyTrips] = useState<Trip[]>([]);
@@ -78,6 +79,21 @@ export default function RiderHome() {
   const [selectedTripForReview, setSelectedTripForReview] = useState<{ id: string, driverId: string, details: string } | null>(null);
   const [trackingTripId, setTrackingTripId] = useState<string | null>(null);
   const [cancellingBookingId, setCancellingBookingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchMapsKey = async () => {
+      try {
+        const docRef = doc(db, 'settings', 'google_maps');
+        const docSnap = await getDoc(docRef);
+        if (docSnap.exists()) {
+          setMapsKey(docSnap.data().key);
+        }
+      } catch (err) {
+        console.error("Error fetching maps key:", err);
+      }
+    };
+    fetchMapsKey();
+  }, []);
 
   const handleCancelBooking = async (bookingId: string) => {
     try {
@@ -174,7 +190,7 @@ export default function RiderHome() {
       {/* Header */}
       <header className="bg-emerald-600 text-white p-6 rounded-b-[2.5rem] shadow-lg">
         <div className="flex justify-between items-center mb-6">
-          <h1 className="text-2xl font-bold tracking-tighter">Sarwari</h1>
+          <h1 className="text-2xl font-bold tracking-tighter">Sawari</h1>
           <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center">
             <Bus size={20} />
           </div>
@@ -209,13 +225,13 @@ export default function RiderHome() {
         <section className="px-6 py-6">
           <div className="bg-emerald-50 border border-emerald-100 p-6 rounded-3xl text-center">
             <h3 className="font-bold text-emerald-900 mb-2">{t("Login for Real-time Data", "حقیقی وقت کے ڈیٹا کے لیے لاگ ان کریں")}</h3>
-            <p className="text-sm text-emerald-700 mb-4">{t("Sign in to see live trip locations and book seats.", "لائیو ٹرپ لوکیشنز دیکھنے اور سیٹیں بک کرنے کے لیے سائن ان کریں۔")}</p>
+            <p className="text-sm text-emerald-700 mb-4">{t("Sign in to see live travel locations and book seats.", "لائیو ٹریول لوکیشنز دیکھنے اور سیٹیں بک کرنے کے لیے سائن ان کریں۔")}</p>
             <button
-              onClick={login}
+              onClick={() => navigate('/login')}
               className="bg-emerald-600 text-white px-6 py-3 rounded-2xl font-bold text-sm flex items-center gap-2 mx-auto shadow-md"
             >
               <LogIn size={18} />
-              {t("Login with Google", "گوگل کے ساتھ لاگ ان کریں")}
+              {t("Login to Continue", "لاگ ان کریں")}
             </button>
           </div>
         </section>
@@ -225,7 +241,7 @@ export default function RiderHome() {
       <section className="px-6 py-8">
         <h2 className="text-lg font-bold mb-4 flex items-center gap-2 text-slate-800">
           <Navigation className="text-emerald-500" size={18} />
-          {t("Available Trips", "دستیاب سفر")}
+          {t("Available Travels", "دستیاب سفر")}
         </h2>
         
         <div className="flex flex-col gap-4">
@@ -261,7 +277,7 @@ export default function RiderHome() {
                   <button
                     onClick={() => {
                       if (!user) {
-                        login();
+                        navigate('/login');
                       } else {
                         navigate(`/seat-booking/${trip.id}`);
                       }
@@ -281,24 +297,24 @@ export default function RiderHome() {
             ))
           ) : (
             <div className="text-center py-10 bg-white rounded-3xl border border-dashed border-slate-200">
-              <p className="text-slate-400 text-sm">{t("No trips found for this route", "اس روٹ کے لیے کوئی سفر نہیں ملا")}</p>
+              <p className="text-slate-400 text-sm">{t("No travels found for this route", "اس روٹ کے لیے کوئی سفر نہیں ملا")}</p>
             </div>
           )}
         </div>
       </section>
 
-      {/* Recent Trips / Reviews */}
+      {/* Recent Travels / Reviews */}
       {user && recentBookings.length > 0 && (
         <section className="px-6 py-8">
           <h2 className="text-lg font-bold mb-4 flex items-center gap-2 text-slate-800">
             <Clock className="text-emerald-500" size={18} />
-            {t("Recent Trips", "حالیہ سفر")}
+            {t("Recent Travels", "حالیہ سفر")}
           </h2>
           <div className="flex flex-col gap-4">
             {recentBookings.map((booking) => (
               <div key={booking.id} className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 flex justify-between items-center">
                 <div>
-                  <p className="font-bold text-slate-900">Trip to {booking.tripId.slice(0, 8)}...</p>
+                  <p className="font-bold text-slate-900">Travel to {booking.tripId.slice(0, 8)}...</p>
                   <div className="flex items-center gap-2">
                     <p className="text-xs text-slate-400">
                       {booking.createdAt?.toDate ? booking.createdAt.toDate().toLocaleDateString() : new Date(booking.createdAt).toLocaleDateString()}
@@ -327,7 +343,7 @@ export default function RiderHome() {
                       onClick={() => setSelectedTripForReview({
                         id: booking.tripId,
                         driverId: 'd1', // In real app, get from trip data
-                        details: `Trip from ${booking.tripId.slice(0, 5)}`
+                        details: `Travel from ${booking.tripId.slice(0, 5)}`
                       })}
                       className="flex items-center gap-2 bg-emerald-50 text-emerald-600 px-4 py-2 rounded-xl text-sm font-bold hover:bg-emerald-100 transition-all"
                     >
@@ -385,6 +401,7 @@ export default function RiderHome() {
         <TripTrackerModal
           tripId={trackingTripId}
           onClose={() => setTrackingTripId(null)}
+          apiKey={mapsKey || GOOGLE_MAPS_API_KEY_ENV}
         />
       )}
 
@@ -426,11 +443,12 @@ export default function RiderHome() {
   );
 }
 
-function TripTrackerModal({ tripId, onClose }: { tripId: string, onClose: () => void }) {
+function TripTrackerModal({ tripId, onClose, apiKey }: { tripId: string, onClose: () => void, apiKey: string }) {
   const { t } = useLanguage();
   const [trip, setTrip] = useState<Trip | null>(null);
   const [loading, setLoading] = useState(true);
   const [pathHistory, setPathHistory] = useState<{lat: number, lng: number}[]>([]);
+  const hasValidKey = Boolean(apiKey) && apiKey !== 'YOUR_API_KEY';
 
   useEffect(() => {
     const unsubscribe = onSnapshot(doc(db, 'trips', tripId), (snapshot) => {
@@ -490,7 +508,7 @@ function TripTrackerModal({ tripId, onClose }: { tripId: string, onClose: () => 
               </div>
             </div>
           ) : (
-            <APIProvider apiKey={GOOGLE_MAPS_API_KEY} version="weekly">
+            <APIProvider apiKey={apiKey} version="weekly">
               <Map
                 defaultCenter={trip?.location || { lat: 31.5204, lng: 74.3587 }}
                 defaultZoom={12}
@@ -515,13 +533,42 @@ function TripTrackerModal({ tripId, onClose }: { tripId: string, onClose: () => 
 
         <div className="p-6 bg-slate-50 border-t border-slate-100">
           <div className="grid grid-cols-2 gap-4">
-            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
-              <p className="text-[10px] text-slate-400 uppercase font-bold tracking-widest mb-1">{t("Current Stop", "موجودہ اسٹاپ")}</p>
-              <p className="font-bold text-slate-900">{trip?.currentStop || t("In Transit", "راستے میں")}</p>
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-3">
+              <div className="bg-emerald-100 p-2 rounded-xl">
+                <MapPin className="text-emerald-600" size={20} />
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-400 uppercase font-bold tracking-widest mb-0.5">{t("Current Stop", "موجودہ اسٹاپ")}</p>
+                <p className="font-bold text-slate-900 truncate max-w-[120px]">{trip?.currentStop || t("In Transit", "راستے میں")}</p>
+              </div>
             </div>
-            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
-              <p className="text-[10px] text-slate-400 uppercase font-bold tracking-widest mb-1">{t("Next Stop", "اگلا اسٹاپ")}</p>
-              <p className="font-bold text-emerald-600">{trip?.nextStop || t("Calculating...", "حساب ہو رہا ہے...")}</p>
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-3">
+              <div className="bg-orange-100 p-2 rounded-xl">
+                <Clock className="text-orange-600" size={20} />
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-400 uppercase font-bold tracking-widest mb-0.5">{t("Next Stop ETA", "اگلا اسٹاپ")}</p>
+                <p className="font-bold text-orange-600">{trip?.nextStop || t("Calculating...", "حساب ہو رہا ہے...")} (15m)</p>
+              </div>
+            </div>
+          </div>
+          
+          <div className="mt-4 bg-emerald-50 p-4 rounded-2xl border border-emerald-100 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="bg-emerald-600 p-2 rounded-xl text-white">
+                <Navigation size={20} />
+              </div>
+              <div>
+                <p className="text-[10px] text-emerald-800 uppercase font-bold tracking-widest">{t("Destination ETA", "منزل تک پہنچنے کا وقت")}</p>
+                <p className="font-bold text-emerald-900">{trip?.destination}: 1h 45m</p>
+              </div>
+            </div>
+            <div className="text-right">
+              <p className="text-[10px] text-emerald-800 uppercase font-bold tracking-widest">{t("Status", "حالت")}</p>
+              <div className="flex items-center gap-1.5 justify-end">
+                <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
+                <span className="text-xs font-bold text-emerald-900 uppercase">{t("On Time", "وقت پر")}</span>
+              </div>
             </div>
           </div>
         </div>
@@ -656,9 +703,18 @@ const VehicleMarker: React.FC<VehicleMarkerProps> = ({ position, title, trip }) 
       </AdvancedMarker>
       {open && (
         <InfoWindow anchor={marker} onCloseClick={() => setOpen(false)}>
-          <div className="p-2 min-w-[150px]">
-            <h4 className="font-bold text-slate-900 mb-1">{title}</h4>
-            <p className="text-xs text-slate-500">{trip.source} → {trip.destination}</p>
+          <div className="p-3 min-w-[200px]">
+            <h4 className="font-bold text-slate-900 mb-2 border-b pb-1">{title}</h4>
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs text-slate-600">
+                <div className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span className="font-medium">From:</span> {trip.source}
+              </div>
+              <div className="flex items-center gap-2 text-xs text-slate-600">
+                <div className="w-2 h-2 rounded-full bg-orange-500" />
+                <span className="font-medium">To:</span> {trip.destination}
+              </div>
+            </div>
           </div>
         </InfoWindow>
       )}

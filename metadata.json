@@ -1,5 +1,5 @@
 {
-  "name": "Sarwari",
+  "name": "Sawari",
   "description": "Digitising city-to-city local bus and van services in Pakistan with real-time tracking and easy booking.",
   "requestFramePermissions": ["geolocation"]
 }
