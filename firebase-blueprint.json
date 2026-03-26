@@ -1,0 +1,111 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile with role-based access",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["rider", "driver", "kalindar", "owner"] },
+        "phoneNumber": { "type": "string" }
+      },
+      "required": ["uid", "role"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Bus or Van details",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "numberPlate": { "type": "string" },
+        "type": { "type": "string", "enum": ["Hiace", "Daewoo", "Coaster"] },
+        "capacity": { "type": "integer" },
+        "ownerId": { "type": "string" }
+      },
+      "required": ["id", "name", "type", "capacity"]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "A scheduled journey from source to destination",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "vehicleId": { "type": "string" },
+        "driverId": { "type": "string" },
+        "kalindarId": { "type": "string" },
+        "source": { "type": "string" },
+        "destination": { "type": "string" },
+        "departureTime": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["scheduled", "ongoing", "completed", "cancelled"] },
+        "currentStop": { "type": "string" },
+        "nextStop": { "type": "string" },
+        "location": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" }
+          }
+        }
+      },
+      "required": ["id", "vehicleId", "source", "destination", "status"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Passenger seat reservation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tripId": { "type": "string" },
+        "seatNumber": { "type": "integer" },
+        "passengerName": { "type": "string" },
+        "passengerPhone": { "type": "string" },
+        "status": { "type": "string", "enum": ["confirmed", "boarded", "cancelled"] },
+        "bookingType": { "type": "string", "enum": ["app", "whatsapp", "call", "manual"] },
+        "price": { "type": "number" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tripId", "seatNumber", "status"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Trip-related expenses logged by driver",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tripId": { "type": "string" },
+        "driverId": { "type": "string" },
+        "category": { "type": "string", "enum": ["Fuel", "Toll", "Maintenance", "Meal", "Other"] },
+        "amount": { "type": "number" },
+        "description": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tripId", "category", "amount"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Rider feedback for a trip/driver",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tripId": { "type": "string" },
+        "riderId": { "type": "string" },
+        "driverId": { "type": "string" },
+        "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "comment": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tripId", "riderId", "driverId", "rating"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": "User", "description": "User profiles" },
+    "/vehicles/{vehicleId}": { "schema": "Vehicle", "description": "Fleet details" },
+    "/trips/{tripId}": { "schema": "Trip", "description": "Journey logs" },
+    "/bookings/{bookingId}": { "schema": "Booking", "description": "Seat reservations" },
+    "/trips/{tripId}/expenses/{expenseId}": { "schema": "Expense", "description": "Expense logs for a trip" },
+    "/reviews/{reviewId}": { "schema": "Review", "description": "Rider feedback" }
+  }
+}

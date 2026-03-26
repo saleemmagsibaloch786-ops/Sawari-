@@ -1,0 +1,128 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Fields: uid, name, email, role (rider, driver, kalindar, owner), phoneNumber
+    //
+    // Collection: vehicles
+    // Fields: id, name, numberPlate, type, capacity, ownerId
+    //
+    // Collection: trips
+    // Fields: id, vehicleId, driverId, kalindarId, source, destination, departureTime, status, currentStop, nextStop, location
+    //
+    // Collection: bookings (subcollection of trips)
+    // Fields: id, tripId, seatNumber, passengerName, passengerPhone, status, bookingType, price, timestamp
+    //
+    // Collection: expenses (subcollection of trips)
+    // Fields: id, tripId, driverId, category, amount, description, timestamp
+    //
+    // ===============================================================
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        ((request.auth.token.email == "saleemmagsibaloch786@gmail.com") ||
+         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['owner', 'admin']));
+    }
+
+    function isStaff() {
+      return isAuthenticated() && 
+        (isAdmin() || 
+         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['driver', 'kalindar', 'owner', 'admin']));
+    }
+
+    function isValidVehicle(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.numberPlate is string && data.numberPlate.size() > 0 && data.numberPlate.size() < 20 &&
+             data.type in ['Hiace', 'Daewoo', 'Coaster'] &&
+             data.capacity is number && data.capacity > 0 && data.capacity <= 100 &&
+             data.ownerId is string && data.ownerId.size() > 0;
+    }
+
+    function isValidTrip(data) {
+      return (data.source == null || (data.source is string && data.source.size() < 100)) &&
+             (data.destination == null || (data.destination is string && data.destination.size() < 100)) &&
+             (data.status == null || data.status in ['scheduled', 'ongoing', 'completed', 'cancelled']) &&
+             (!('location' in data) || (data.location.lat is number && data.location.lng is number));
+    }
+
+    function isValidBooking(data) {
+      return (data.passengerName == null || (data.passengerName is string && data.passengerName.size() < 100)) &&
+             (data.passengerPhone == null || (data.passengerPhone is string && data.passengerPhone.size() < 20)) &&
+             (data.seatNumber == null || (data.seatNumber is number && data.seatNumber > 0 && data.seatNumber <= 50));
+    }
+
+    function isValidExpense(data) {
+      return data.tripId is string && data.amount is number && data.amount >= 0 &&
+             data.category is string && data.driverId is string;
+    }
+
+    // User Rules
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) || isAdmin() || 
+                    (isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner' && request.resource.data.ownerId == request.auth.uid);
+      allow update: if isOwner(userId) || isAdmin() ||
+                    (isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner' && resource.data.ownerId == request.auth.uid);
+      allow delete: if isAdmin() || (isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner' && resource.data.ownerId == request.auth.uid);
+    }
+
+    // Vehicle Rules
+    match /vehicles/{vehicleId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidVehicle(request.resource.data) && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isAdmin() && isValidVehicle(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Trip Rules
+    match /trips/{tripId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidTrip(request.resource.data);
+      allow update: if (isStaff() || (isAuthenticated() && resource.data.driverId == request.auth.uid)) && isValidTrip(request.resource.data);
+    }
+
+    // Booking Rules (Top-level)
+    match /bookings/{bookingId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidBooking(request.resource.data) && 
+                    (request.resource.data.riderId == request.auth.uid || isStaff());
+      allow update: if isStaff() || (isAuthenticated() && request.resource.data.status == 'cancelled' && resource.data.riderId == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    // Expense Rules (Top-level)
+    match /expenses/{expenseId} {
+      allow read: if isStaff();
+      allow create: if isStaff() && isValidExpense(request.resource.data);
+      allow update: if isStaff() && isValidExpense(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Review Rules
+    match /reviews/{reviewId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.riderId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // Test connection
+    match /test/connection {
+      allow read: if true;
+    }
+  }
+}
