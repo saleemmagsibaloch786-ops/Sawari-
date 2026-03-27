@@ -8,6 +8,7 @@ import { db } from '../firebase';
 import { Trip, Booking, Review, Notification } from '../types';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useAuth } from '../contexts/AuthContext';
+import { handleFirestoreError, OperationType } from '../lib/firebase-utils';
 
 export default function KalindarPortal() {
   const { t } = useLanguage();
@@ -31,6 +32,8 @@ export default function KalindarPortal() {
         setActiveTrip(null);
       }
       setLoading(false);
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'trips');
     });
 
     return () => unsubscribeTrips();
@@ -43,11 +46,48 @@ export default function KalindarPortal() {
       query(collection(db, 'bookings'), where('tripId', '==', activeTrip.id)),
       (snapshot) => {
         setPassengers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Booking)));
+      }, (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'bookings');
       }
     );
 
     return () => unsubscribeBookings();
   }, [activeTrip]);
+
+  useEffect(() => {
+    if (!activeTrip || activeTrip.status !== 'ongoing') return;
+
+    const updateLocation = () => {
+      if (!user) return;
+      if ('geolocation' in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          async (position) => {
+            const { latitude, longitude } = position.coords;
+            try {
+              await updateDoc(doc(db, 'trips', activeTrip.id), {
+                location: {
+                  lat: latitude,
+                  lng: longitude
+                }
+              });
+            } catch (error) {
+              console.error("Error updating location:", error);
+            }
+          },
+          (error) => {
+            console.error("Geolocation error:", error);
+          },
+          { enableHighAccuracy: true }
+        );
+      }
+    };
+
+    // Update location every 30 seconds
+    const interval = setInterval(updateLocation, 30000);
+    updateLocation(); // Initial update
+
+    return () => clearInterval(interval);
+  }, [activeTrip?.id, activeTrip?.status]);
 
   useEffect(() => {
     if (!user) return;
@@ -64,6 +104,8 @@ export default function KalindarPortal() {
         setActiveNotification(notif);
         setShowAlert(true);
       }
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'notifications');
     });
     return () => unsubscribe();
   }, [user]);

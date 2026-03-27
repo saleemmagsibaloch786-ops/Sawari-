@@ -3,7 +3,8 @@ import { createServer as createViteServer } from "vite";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, Type } from "@google/genai";
-import admin from "firebase-admin";
+import { initializeApp, cert } from "firebase-admin/app";
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import fs from "fs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -13,11 +14,11 @@ const __dirname = path.dirname(__filename);
 const firebaseConfigPath = path.join(__dirname, "firebase-applet-config.json");
 const firebaseConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf-8"));
 
-admin.initializeApp({
+const adminApp = initializeApp({
   projectId: firebaseConfig.projectId,
 });
 
-const db = admin.firestore(firebaseConfig.firestoreDatabaseId);
+const db = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
 
 // Initialize Gemini
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
@@ -140,7 +141,7 @@ async function startServer() {
               passengerPhone,
               status: "confirmed",
               bookingType: "whatsapp",
-              createdAt: admin.firestore.FieldValue.serverTimestamp(),
+              createdAt: FieldValue.serverTimestamp(),
             });
             
             // Add notification for driver/kalindar
@@ -152,7 +153,7 @@ async function startServer() {
                 message: `New booking from ${passengerName} for seat ${seatNumber}`,
                 type: "booking",
                 tripId,
-                createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                createdAt: FieldValue.serverTimestamp(),
                 read: false
               };
 

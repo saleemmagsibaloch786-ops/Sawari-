@@ -24,8 +24,9 @@ import {
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { collection, onSnapshot, query, where, addDoc, orderBy, doc, setDoc, getDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db, auth } from '../firebase';
 import { Trip, Booking, Expense, Vehicle, UserProfile, Review, UserRole } from '../types';
+import { handleFirestoreError, OperationType } from '../lib/firebase-utils';
 import { useAuth } from '../contexts/AuthContext';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { APIProvider, Map, AdvancedMarker, Pin, InfoWindow, useAdvancedMarkerRef, useMap } from '@vis.gl/react-google-maps';
@@ -39,7 +40,7 @@ export default function OwnerPortal() {
   const { t } = useLanguage();
   const { user } = useAuth();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'tracking' | 'staff' | 'integrations'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'tracking' | 'staff' | 'integrations' | 'analytics' | 'fleet'>('dashboard');
   const [trips, setTrips] = useState<Trip[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [staff, setStaff] = useState<UserProfile[]>([]);
@@ -50,6 +51,14 @@ export default function OwnerPortal() {
   const [mapsApiKey, setMapsApiKey] = useState('');
   const [mapsApiKeyStatus, setMapsApiKeyStatus] = useState<'idle' | 'valid' | 'invalid'>('idle');
   const [isSavingMapsKey, setIsSavingMapsKey] = useState(false);
+  const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+  const [whatsAppConfig, setWhatsAppConfig] = useState({
+    phoneNumber: '',
+    botName: 'Sawari AI',
+    status: 'inactive' as 'active' | 'inactive'
+  });
+  const [activeMapsKey, setActiveMapsKey] = useState(GOOGLE_MAPS_API_KEY);
+  const [hasValidMapsKey, setHasValidMapsKey] = useState(hasValidKey);
 
   const [newStaff, setNewStaff] = useState({
     name: '',
@@ -88,7 +97,7 @@ export default function OwnerPortal() {
         ownerId: user?.uid || ''
       });
     } catch (error) {
-      console.error("Error adding vehicle:", error);
+      handleFirestoreError(error, OperationType.WRITE, 'vehicles');
     }
   };
 
@@ -106,8 +115,7 @@ export default function OwnerPortal() {
       setIsAddStaffModalOpen(false);
       setNewStaff({ name: '', email: '', role: 'driver', phoneNumber: '' });
     } catch (error) {
-      console.error("Error adding staff:", error);
-      alert("Failed to add staff. Please check your permissions.");
+      handleFirestoreError(error, OperationType.WRITE, `users/${staffUid}`);
     }
   };
 
@@ -116,6 +124,8 @@ export default function OwnerPortal() {
 
     const unsubscribeTrips = onSnapshot(collection(db, 'trips'), (snapshot) => {
       setTrips(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Trip)));
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'trips');
     });
 
     const unsubscribeVehicles = onSnapshot(
@@ -123,6 +133,8 @@ export default function OwnerPortal() {
       (snapshot) => {
         setVehicles(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as unknown as Vehicle)));
         setLoading(false);
+      }, (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'vehicles');
       }
     );
 
@@ -130,6 +142,8 @@ export default function OwnerPortal() {
       query(collection(db, 'users'), where('ownerId', '==', user.uid)),
       (snapshot) => {
         setStaff(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as unknown as UserProfile)));
+      }, (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'users');
       }
     );
 
@@ -137,6 +151,8 @@ export default function OwnerPortal() {
       query(collection(db, 'reviews'), orderBy('createdAt', 'desc')),
       (snapshot) => {
         setReviews(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as unknown as Review)));
+      }, (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'reviews');
       }
     );
 
@@ -151,7 +167,7 @@ export default function OwnerPortal() {
           }
         }
       } catch (error) {
-        console.error("Error fetching maps key:", error);
+        handleFirestoreError(error, OperationType.GET, 'settings/google_maps');
       }
     };
     fetchMapsKey();
@@ -185,12 +201,27 @@ export default function OwnerPortal() {
         updatedBy: user?.uid
       });
       validateKey(mapsApiKey);
-      alert("Google Maps API Key saved successfully! Please refresh the page for changes to take effect.");
+      setActiveMapsKey(mapsApiKey);
+      setHasValidMapsKey(Boolean(mapsApiKey) && mapsApiKey !== 'YOUR_API_KEY');
+      alert("Google Maps API Key saved successfully!");
     } catch (error) {
-      console.error("Error saving maps key:", error);
-      alert("Failed to save API key. Please check your permissions.");
+      handleFirestoreError(error, OperationType.WRITE, 'settings/google_maps');
     } finally {
       setIsSavingMapsKey(false);
+    }
+  };
+
+  const handleSaveWhatsAppConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await setDoc(doc(db, 'settings', 'whatsapp'), {
+        ...whatsAppConfig,
+        updatedAt: new Date().toISOString()
+      });
+      setIsWhatsAppModalOpen(false);
+      alert("WhatsApp AI Bot configuration saved!");
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'settings/whatsapp');
     }
   };
 
@@ -209,6 +240,12 @@ export default function OwnerPortal() {
     { name: 'Toll', value: 15 },
     { name: 'Maintenance', value: 25 },
     { name: 'Staff', value: 15 },
+  ];
+
+  const capacityDistribution = [
+    { name: '< 15', value: vehicles.filter(v => v.capacity < 15).length },
+    { name: '15-25', value: vehicles.filter(v => v.capacity >= 15 && v.capacity <= 25).length },
+    { name: '> 25', value: vehicles.filter(v => v.capacity > 25).length },
   ];
 
   if (loading) {
@@ -252,6 +289,18 @@ export default function OwnerPortal() {
             onClick={() => { setActiveTab('tracking'); setIsSidebarOpen(false); }}
           />
           <NavItem 
+            icon={<TrendingUp size={20} />} 
+            label="Analytics" 
+            active={activeTab === 'analytics'}
+            onClick={() => { setActiveTab('analytics'); setIsSidebarOpen(false); }}
+          />
+          <NavItem 
+            icon={<Bus size={20} />} 
+            label="Fleet Management" 
+            active={activeTab === 'fleet'}
+            onClick={() => { setActiveTab('fleet'); setIsSidebarOpen(false); }}
+          />
+          <NavItem 
             icon={<Users size={20} />} 
             label="Staff Management" 
             active={activeTab === 'staff'}
@@ -263,8 +312,6 @@ export default function OwnerPortal() {
             active={activeTab === 'integrations'}
             onClick={() => { setActiveTab('integrations'); setIsSidebarOpen(false); }}
           />
-          <NavItem icon={<TrendingUp size={20} />} label="Analytics" />
-          <NavItem icon={<Bus size={20} />} label="Fleet Management" />
           <NavItem icon={<Settings size={20} />} label="Settings" />
         </nav>
 
@@ -461,6 +508,70 @@ export default function OwnerPortal() {
               </div>
             </div>
 
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-10">
+              {/* Capacity Distribution Chart */}
+              <div className="bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-100">
+                <h3 className="text-lg font-bold mb-8">Vehicle Capacity Distribution</h3>
+                {vehicles.length > 0 ? (
+                  <>
+                    <div className="h-64">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={capacityDistribution}
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={60}
+                            outerRadius={80}
+                            paddingAngle={5}
+                            dataKey="value"
+                          >
+                            {capacityDistribution.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                            ))}
+                          </Pie>
+                          <Tooltip 
+                            contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-4 mt-4">
+                      {capacityDistribution.map((entry, index) => (
+                        <div key={index} className="flex items-center gap-2">
+                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: COLORS[index % COLORS.length] }} />
+                          <span className="text-xs text-slate-500 font-medium">{entry.name}: {entry.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="h-64 flex items-center justify-center text-slate-400 text-sm">
+                    No vehicles registered yet.
+                  </div>
+                )}
+              </div>
+
+              {/* Expense Breakdown (Placeholder for future real data) */}
+              <div className="lg:col-span-2 bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-100">
+                <h3 className="text-lg font-bold mb-8">Expense Breakdown</h3>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={expenseBreakdown} layout="vertical">
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
+                      <XAxis type="number" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12 }} />
+                      <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12 }} />
+                      <Tooltip 
+                        cursor={{ fill: '#f8fafc' }}
+                        contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                      />
+                      <Bar dataKey="value" fill="#3b82f6" radius={[0, 8, 8, 0]} barSize={30} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+
             {/* Live Fleet Status */}
             <section className="bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-100">
               <div className="flex justify-between items-center mb-8">
@@ -530,9 +641,178 @@ export default function OwnerPortal() {
               </div>
             </header>
             <div className="flex-1 relative">
-              <APIProvider apiKey={GOOGLE_MAPS_API_KEY} version="weekly">
-                <LiveTracking trips={trips} vehicles={vehicles} />
+              <APIProvider apiKey={activeMapsKey} version="weekly">
+                <LiveTracking trips={trips} vehicles={vehicles} hasValidMapsKey={hasValidMapsKey} />
               </APIProvider>
+            </div>
+          </div>
+        ) : activeTab === 'analytics' ? (
+          <div className="flex-1 p-6 lg:p-10 overflow-y-auto">
+            <header className="mb-10">
+              <h2 className="text-3xl font-bold text-slate-900">Advanced Analytics</h2>
+              <p className="text-slate-500">In-depth performance metrics for your fleet.</p>
+            </header>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-10">
+              <div className="bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-100">
+                <h3 className="text-lg font-bold mb-8">Monthly Revenue vs Expenses</h3>
+                <div className="h-80">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={revenueData}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12 }} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12 }} />
+                      <Tooltip 
+                        cursor={{ fill: '#f8fafc' }}
+                        contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                      />
+                      <Bar dataKey="amount" fill="#10b981" radius={[8, 8, 0, 0]} barSize={40} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-100">
+                <h3 className="text-lg font-bold mb-8">Trip Occupancy Rate</h3>
+                <div className="h-80">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={[
+                          { name: 'Full', value: 45 },
+                          { name: 'Half', value: 35 },
+                          { name: 'Low', value: 20 },
+                        ]}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={60}
+                        outerRadius={100}
+                        paddingAngle={5}
+                        dataKey="value"
+                      >
+                        {COLORS.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : activeTab === 'fleet' ? (
+          <div className="flex-1 p-6 lg:p-10 overflow-y-auto">
+            <header className="flex justify-between items-center mb-10">
+              <div>
+                <h2 className="text-3xl font-bold text-slate-900">Fleet Management</h2>
+                <p className="text-slate-500">Manage your vehicles and their maintenance.</p>
+              </div>
+              <button 
+                onClick={() => setIsAddVehicleModalOpen(true)}
+                className="bg-emerald-600 text-white px-6 py-3 rounded-2xl shadow-lg shadow-emerald-200 font-bold text-sm hover:bg-emerald-700 transition-all"
+              >
+                Add New Vehicle
+              </button>
+            </header>
+
+            {isAddVehicleModalOpen && (
+              <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-6">
+                <motion.div 
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="bg-white w-full max-w-md rounded-[2.5rem] shadow-2xl overflow-hidden"
+                >
+                  <div className="p-8 border-b border-slate-100 flex justify-between items-center">
+                    <h3 className="text-xl font-bold text-slate-900">Add New Vehicle</h3>
+                    <button onClick={() => setIsAddVehicleModalOpen(false)} className="text-slate-400 hover:text-slate-600 transition-all">
+                      <X size={24} />
+                    </button>
+                  </div>
+                  <form onSubmit={handleAddVehicle} className="p-8 space-y-6">
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">Vehicle Name</label>
+                      <input 
+                        type="text" 
+                        required
+                        className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 text-sm focus:ring-2 focus:ring-emerald-500"
+                        placeholder="Super Express 1"
+                        value={newVehicle.name}
+                        onChange={e => setNewVehicle({...newVehicle, name: e.target.value})}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">Number Plate</label>
+                        <input 
+                          type="text" 
+                          required
+                          className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 text-sm focus:ring-2 focus:ring-emerald-500"
+                          placeholder="LEC-1234"
+                          value={newVehicle.numberPlate}
+                          onChange={e => setNewVehicle({...newVehicle, numberPlate: e.target.value})}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">Capacity</label>
+                        <input 
+                          type="number" 
+                          required
+                          className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 text-sm focus:ring-2 focus:ring-emerald-500"
+                          value={newVehicle.capacity}
+                          onChange={e => setNewVehicle({...newVehicle, capacity: parseInt(e.target.value)})}
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">Vehicle Type</label>
+                      <select 
+                        className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 text-sm focus:ring-2 focus:ring-emerald-500"
+                        value={newVehicle.type}
+                        onChange={e => setNewVehicle({...newVehicle, type: e.target.value as Vehicle['type']})}
+                      >
+                        <option value="Hiace">Hiace</option>
+                        <option value="Daewoo">Daewoo</option>
+                        <option value="Coaster">Coaster</option>
+                      </select>
+                    </div>
+                    <button 
+                      type="submit"
+                      className="w-full bg-emerald-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-emerald-200 hover:bg-emerald-700 transition-all"
+                    >
+                      Add Vehicle
+                    </button>
+                  </form>
+                </motion.div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {vehicles.map((vehicle) => (
+                <div key={vehicle.id} className="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-100">
+                  <div className="flex justify-between items-start mb-4">
+                    <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center">
+                      <Bus size={24} />
+                    </div>
+                    <span className="bg-slate-50 px-3 py-1 rounded-full text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                      {vehicle.type}
+                    </span>
+                  </div>
+                  <h4 className="text-lg font-bold text-slate-900 mb-1">{vehicle.name}</h4>
+                  <p className="text-xs text-slate-400 font-bold mb-4">{vehicle.numberPlate}</p>
+                  
+                  <div className="grid grid-cols-2 gap-4 pt-4 border-t border-slate-50">
+                    <div>
+                      <p className="text-[10px] text-slate-400 uppercase font-bold tracking-widest">Capacity</p>
+                      <p className="text-sm font-bold text-slate-700">{vehicle.capacity} Seats</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-slate-400 uppercase font-bold tracking-widest">Status</p>
+                      <p className="text-sm font-bold text-emerald-600">Active</p>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         ) : activeTab === 'integrations' ? (
@@ -566,7 +846,10 @@ export default function OwnerPortal() {
                     AI-Powered Route Info
                   </div>
                 </div>
-                <button className="w-full mt-8 bg-green-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-green-200 hover:bg-green-700 transition-all">
+                <button 
+                  onClick={() => setIsWhatsAppModalOpen(true)}
+                  className="w-full mt-8 bg-green-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-green-200 hover:bg-green-700 transition-all"
+                >
                   Configure WhatsApp Bot
                 </button>
               </div>
@@ -748,6 +1031,64 @@ export default function OwnerPortal() {
               </div>
             )}
 
+            {isWhatsAppModalOpen && (
+              <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-6">
+                <motion.div 
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="bg-white w-full max-w-md rounded-[2.5rem] shadow-2xl overflow-hidden"
+                >
+                  <div className="p-8 border-b border-slate-100 flex justify-between items-center">
+                    <h3 className="text-xl font-bold text-slate-900">WhatsApp Bot Config</h3>
+                    <button onClick={() => setIsWhatsAppModalOpen(false)} className="text-slate-400 hover:text-slate-600 transition-all">
+                      <X size={24} />
+                    </button>
+                  </div>
+                  <form onSubmit={handleSaveWhatsAppConfig} className="p-8 space-y-6">
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">Business Phone Number</label>
+                      <input 
+                        type="tel" 
+                        required
+                        className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 text-sm focus:ring-2 focus:ring-green-500"
+                        placeholder="+92 300 0000000"
+                        value={whatsAppConfig.phoneNumber}
+                        onChange={e => setWhatsAppConfig({...whatsAppConfig, phoneNumber: e.target.value})}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">Bot Name</label>
+                      <input 
+                        type="text" 
+                        required
+                        className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 text-sm focus:ring-2 focus:ring-green-500"
+                        placeholder="Sawari AI"
+                        value={whatsAppConfig.botName}
+                        onChange={e => setWhatsAppConfig({...whatsAppConfig, botName: e.target.value})}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">Status</label>
+                      <select 
+                        className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 text-sm focus:ring-2 focus:ring-green-500"
+                        value={whatsAppConfig.status}
+                        onChange={e => setWhatsAppConfig({...whatsAppConfig, status: e.target.value as any})}
+                      >
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                      </select>
+                    </div>
+                    <button 
+                      type="submit"
+                      className="w-full bg-green-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-green-200 hover:bg-green-700 transition-all"
+                    >
+                      Save Configuration
+                    </button>
+                  </form>
+                </motion.div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {staff.map((member) => {
                 const activeTrip = trips.find(t => 
@@ -818,7 +1159,7 @@ export default function OwnerPortal() {
   );
 }
 
-function LiveTracking({ trips, vehicles }: { trips: Trip[], vehicles: Vehicle[] }) {
+function LiveTracking({ trips, vehicles, hasValidMapsKey }: { trips: Trip[], vehicles: Vehicle[], hasValidMapsKey: boolean }) {
   const map = useMap();
   const activeTrips = trips.filter(t => t.status === 'ongoing');
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
@@ -836,7 +1177,7 @@ function LiveTracking({ trips, vehicles }: { trips: Trip[], vehicles: Vehicle[] 
     }
   };
 
-  if (!hasValidKey) {
+  if (!hasValidMapsKey) {
     return (
       <div className="absolute inset-0 flex items-center justify-center bg-slate-100 p-10">
         <div className="max-w-md text-center bg-white p-10 rounded-[2.5rem] shadow-xl border border-slate-200">

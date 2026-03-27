@@ -10,60 +10,10 @@ import { Trip, Booking, Vehicle } from '../types';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ReviewModal from '../components/ReviewModal';
 import { APIProvider, Map, AdvancedMarker, Pin, InfoWindow, useAdvancedMarkerRef, useMap } from '@vis.gl/react-google-maps';
+import { handleFirestoreError, OperationType } from '../lib/firebase-utils';
 
 const GOOGLE_MAPS_API_KEY_ENV = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
 const hasValidKeyEnv = Boolean(GOOGLE_MAPS_API_KEY_ENV) && GOOGLE_MAPS_API_KEY_ENV !== 'YOUR_API_KEY';
-
-enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId: string | undefined;
-    email: string | null | undefined;
-    emailVerified: boolean | undefined;
-    isAnonymous: boolean | undefined;
-    tenantId: string | null | undefined;
-    providerInfo: {
-      providerId: string;
-      displayName: string | null;
-      email: string | null;
-      photoUrl: string | null;
-    }[];
-  }
-}
-
-function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo: auth.currentUser?.providerData.map(provider => ({
-        providerId: provider.providerId,
-        displayName: provider.displayName,
-        email: provider.email,
-        photoUrl: provider.photoURL
-      })) || []
-    },
-    operationType,
-    path
-  }
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
 
 export default function RiderHome() {
   const { t } = useLanguage();
@@ -89,7 +39,7 @@ export default function RiderHome() {
           setMapsKey(docSnap.data().key);
         }
       } catch (err) {
-        console.error("Error fetching maps key:", err);
+        handleFirestoreError(err, OperationType.GET, 'settings/google_maps');
       }
     };
     fetchMapsKey();
@@ -175,7 +125,7 @@ export default function RiderHome() {
       const bookings = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as unknown as Booking));
       setRecentBookings(bookings);
     }, (err) => {
-      console.error("Error fetching recent bookings:", err);
+      handleFirestoreError(err, OperationType.LIST, 'bookings');
     });
 
     return () => unsubscribe();
@@ -467,7 +417,7 @@ function TripTrackerModal({ tripId, onClose, apiKey }: { tripId: string, onClose
       }
       setLoading(false);
     }, (err) => {
-      console.error("Error tracking trip:", err);
+      handleFirestoreError(err, OperationType.GET, `trips/${tripId}`);
       setLoading(false);
     });
 
